@@ -1,0 +1,25 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.5.2.0
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MotionSegmentationLib", "MotionSegmentationLib\MotionSegmentationLib.csproj", "{8B9002EA-C50A-2A26-BEE7-9050DC9665DA}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EventViewer", "EventViewer\EventViewer.csproj", "{8B9002EA-C50A-2A26-BEE7-9050DC9665DA}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{8B9002EA-C50A-2A26-BEE7-9050DC9665DA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8B9002EA-C50A-2A26-BEE7-9050DC9665DA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8B9002EA-C50A-2A26-BEE7-9050DC9665DA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8B9002EA-C50A-2A26-BEE7-9050DC9665DA}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {F583B94E-3800-4CB4-87D3-EE64FBF75018}
+	EndGlobalSection
+EndGlobal

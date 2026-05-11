@@ -1,0 +1,526 @@
+@page "/"
+@inject IJSRuntime JS
+
+<div class="app-shell">
+    <header class="app-header">
+        <div class="header-left">
+            <span class="logo-mark">⬡</span>
+            <div>
+                <h1 class="app-title">EVENT VIEWER</h1>
+                <p class="app-subtitle">Dynamic Vision Sensor Data Explorer</p>
+            </div>
+        </div>
+        <div class="header-stats">
+            @if (_service.HasData)
+            {
+                <div class="stat-chip">
+                    <span class="stat-label">TOTAL</span>
+                    <span class="stat-value">@_service.AllEvents.Count.ToString("N0")</span>
+                </div>
+                <div class="stat-chip">
+                    <span class="stat-label">WINDOW</span>
+                    <span class="stat-value">@_windowedEvents.Count.ToString("N0")</span>
+                </div>
+                <div class="stat-chip">
+                    <span class="stat-label">DURATION</span>
+                    <span class="stat-value">@FormatUs(_service.TotalDurationUs)</span>
+                </div>
+            }
+        </div>
+    </header>
+
+    <div class="main-content">
+        <!-- Left Control Panel -->
+        <aside class="control-panel">
+            <section class="panel-section">
+                <h2 class="section-title">DATA SOURCE</h2>
+                <InputFile OnChange="HandleFileUpload" class="file-input" id="fileInput" accept=".csv,.txt" />
+                <label for="fileInput" class="file-label">
+                    <span class="file-icon">↑</span>
+                    @(_fileName ?? "Load CSV File")
+                </label>
+                @if (!string.IsNullOrEmpty(_loadError))
+                {
+                    <p class="error-msg">@_loadError</p>
+                }
+                @if (!string.IsNullOrEmpty(_service.LastLoadDiagnostics))
+                {
+                    <p class="diag-msg">@_service.LastLoadDiagnostics</p>
+                }
+                @if (_service.HasData)
+                {
+                    <div class="data-info">
+                        <div class="info-row"><span>t_min</span><span>@FormatUs(_service.MinTimestamp)</span></div>
+                        <div class="info-row"><span>t_max</span><span>@FormatUs(_service.MaxTimestamp)</span></div>
+                    </div>
+                }
+            </section>
+
+            @if (_service.HasData)
+            {
+                <section class="panel-section">
+                    <h2 class="section-title">TIME WINDOW</h2>
+
+                    <div class="control-group">
+                        <label class="ctrl-label">Window Start (μs)</label>
+                        <div class="input-row">
+                            <input type="range" class="slider"
+                                   min="@_service.MinTimestamp" max="@(_service.MaxTimestamp)"
+                                   value="@_windowStart"
+                                   @oninput="OnWindowStartSlider" />
+                            <input type="number" class="num-input"
+                                   value="@_windowStart"
+                                   @onchange="OnWindowStartInput" />
+                        </div>
+                    </div>
+
+                    <div class="control-group">
+                        <label class="ctrl-label">Window Size (μs)</label>
+                        <div class="input-row">
+                            <input type="range" class="slider"
+                                   min="1000" max="@_service.TotalDurationUs"
+                                   value="@_windowSize"
+                                   @oninput="OnWindowSizeSlider" />
+                            <input type="number" class="num-input"
+                                   value="@_windowSize"
+                                   @onchange="OnWindowSizeInput" />
+                        </div>
+                    </div>
+
+                    <div class="window-info">
+                        <span>[@FormatUs(_windowStart) → @FormatUs(_windowStart + _windowSize)]</span>
+                    </div>
+
+                    <div class="quick-buttons">
+                        <button class="quick-btn" @onclick="() => SetWindowPreset(0.0)">◀ Start</button>
+                        <button class="quick-btn" @onclick="() => SetWindowPreset(0.5)">● Mid</button>
+                        <button class="quick-btn" @onclick="() => SetWindowPreset(1.0)">▶ End</button>
+                    </div>
+                </section>
+
+                <section class="panel-section">
+                    <h2 class="section-title">MOTION WARP</h2>
+
+                    <div class="toggle-row">
+                        <label class="toggle-label">
+                            <input type="checkbox" @bind="_warpEnabled" />
+                            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                            Enable Warp
+                        </label>
+                    </div>
+
+                    @if (_warpEnabled)
+                    {
+                        <div class="control-group">
+                            <label class="ctrl-label">Velocity X (px/s)</label>
+                            <div class="input-row">
+                                <input type="range" class="slider" min="-2000" max="2000"
+                                       value="@((int)_velX)" @oninput="OnVelXSlider" />
+                                <input type="number" class="num-input" step="0.1"
+                                       value="@_velX" @onchange="OnVelXInput" />
+                            </div>
+                        </div>
+
+                        <div class="control-group">
+                            <label class="ctrl-label">Velocity Y (px/s)</label>
+                            <div class="input-row">
+                                <input type="range" class="slider" min="-2000" max="2000"
+                                       value="@((int)_velY)" @oninput="OnVelYSlider" />
+                                <input type="number" class="num-input" step="0.1"
+                                       value="@_velY" @onchange="OnVelYInput" />
+                            </div>
+                        </div>
+
+                        <div class="control-group">
+                            <label class="ctrl-label">Warp Target</label>
+                            <div class="radio-group">
+                                <label class="radio-opt @(_warpMode == WarpTargetMode.Start ? "active" : "")">
+                                    <input type="radio" name="warpmode" value="Start"
+                                           checked="@(_warpMode == WarpTargetMode.Start)"
+                                           @onchange="@(async (ChangeEventArgs _) => await SetWarpMode(WarpTargetMode.Start))" />
+                                    Start
+                                </label>
+                                <label class="radio-opt @(_warpMode == WarpTargetMode.Middle ? "active" : "")">
+                                    <input type="radio" name="warpmode" value="Middle"
+                                           checked="@(_warpMode == WarpTargetMode.Middle)"
+                                           @onchange="@(async (ChangeEventArgs _) => await SetWarpMode(WarpTargetMode.Middle))" />
+                                    Middle
+                                </label>
+                                <label class="radio-opt @(_warpMode == WarpTargetMode.End ? "active" : "")">
+                                    <input type="radio" name="warpmode" value="End"
+                                           checked="@(_warpMode == WarpTargetMode.End)"
+                                           @onchange="@(async (ChangeEventArgs _) => await SetWarpMode(WarpTargetMode.End))" />
+                                    End
+                                </label>
+                                <label class="radio-opt @(_warpMode == WarpTargetMode.Arbitrary ? "active" : "")">
+                                    <input type="radio" name="warpmode" value="Arbitrary"
+                                           checked="@(_warpMode == WarpTargetMode.Arbitrary)"
+                                           @onchange="@(async (ChangeEventArgs _) => await SetWarpMode(WarpTargetMode.Arbitrary))" />
+                                    Custom
+                                </label>
+                            </div>
+                            @if (_warpMode == WarpTargetMode.Arbitrary)
+                            {
+                                <input type="number" class="num-input full-width"
+                                       placeholder="Target time (μs)"
+                                       value="@_arbitraryWarpTime"
+                                       @onchange="OnArbitraryTimeInput" />
+                            }
+                            <div class="target-info">
+                                t_ref = @FormatUs(_currentWarpTarget)
+                            </div>
+                        </div>
+                    }
+                </section>
+
+                <section class="panel-section">
+                    <h2 class="section-title">DISPLAY</h2>
+                    <div class="control-group">
+                        <label class="ctrl-label">Point Size</label>
+                        <input type="range" class="slider" min="0.5" max="8" step="0.5"
+                               value="@_pointSize" @oninput="OnPointSizeSlider" />
+                        <span class="slider-val">@_pointSize px</span>
+                    </div>
+                    <div class="control-group">
+                        <label class="ctrl-label">Opacity</label>
+                        <input type="range" class="slider" min="10" max="100" step="5"
+                               value="@_opacity" @oninput="OnOpacitySlider" />
+                        <span class="slider-val">@_opacity%</span>
+                    </div>
+                    <div class="toggle-row">
+                        <label class="toggle-label">
+                            <input type="checkbox" @bind="_showGrid" @bind:after="Rerender" />
+                            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                            Show Grid
+                        </label>
+                    </div>
+                    <div class="toggle-row">
+                        <label class="toggle-label">
+                            <input type="checkbox" @bind="_colorByTime" @bind:after="Rerender" />
+                            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                            Color by Time
+                        </label>
+                    </div>
+                </section>
+            }
+        </aside>
+
+        <!-- Canvas Area -->
+        <main class="viewer-main">
+            @if (!_service.HasData)
+            {
+                <div class="empty-state">
+                    <div class="empty-icon">⬡</div>
+                    <h2>No Data Loaded</h2>
+                    <p>Load a CSV file with columns: <code>timestamp, x, y, polarity</code></p>
+                    <p class="hint">Lines beginning with <code>#</code> are treated as comments</p>
+                    <button class="demo-btn" @onclick="LoadDemoData">Load Demo Data</button>
+                </div>
+            }
+            else
+            {
+                <div class="canvas-wrapper" @ref="_canvasWrapper">
+                    <canvas id="eventCanvas" @ref="_canvas"
+                            width="@_canvasWidth" height="@_canvasHeight"
+                            style="width:100%;height:100%;">
+                    </canvas>
+                    <div class="canvas-overlay-info">
+                        @if (_warpEnabled)
+                        {
+                            <span class="badge warp-badge">WARP ON · vx=@_velX.ToString("F1") vy=@_velY.ToString("F1")</span>
+                        }
+                        <span class="badge">@_windowedEvents.Count events</span>
+                    </div>
+                </div>
+
+                <!-- Timeline scrubber -->
+                <div class="timeline-bar">
+                    <span class="tl-label">@FormatUs(_service.MinTimestamp)</span>
+                    <div class="tl-track">
+                        <div class="tl-window"
+                             style="left:@(WindowLeftPercent())%;width:@(WindowWidthPercent())%">
+                        </div>
+                    </div>
+                    <span class="tl-label">@FormatUs(_service.MaxTimestamp)</span>
+                </div>
+            }
+        </main>
+    </div>
+</div>
+
+@code {
+    private EventService _service = new();
+    private ElementReference _canvas;
+    private ElementReference _canvasWrapper;
+
+    private string? _fileName;
+    private string? _loadError;
+
+    // Window
+    private long _windowStart = 0;
+    private long _windowSize = 50_000;
+
+    // Warp
+    private bool _warpEnabled = false;
+    private float _velX = 0f;
+    private float _velY = 0f;
+    private WarpTargetMode _warpMode = WarpTargetMode.Middle;
+    private long _arbitraryWarpTime = 0;
+    private long _currentWarpTarget = 0;
+
+    // Display
+    private float _pointSize = 1.5f;
+    private int _opacity = 80;
+    private bool _showGrid = true;
+    private bool _colorByTime = false;
+
+    private int _canvasWidth = 1200;
+    private int _canvasHeight = 800;
+
+    private List<EventData> _windowedEvents = new();
+    private List<WarpedEvent> _warpedEvents = new();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && _service.HasData)
+        {
+            await RenderCanvas();
+        }
+    }
+
+    private async Task HandleFileUpload(InputFileChangeEventArgs e)
+    {
+        _loadError = null;
+        var file = e.File;
+        _fileName = file.Name;
+        try
+        {
+            using var stream = file.OpenReadStream(maxAllowedSize: 200 * 1024 * 1024);
+            using var reader = new System.IO.StreamReader(stream);
+            var content = await reader.ReadToEndAsync();
+            _service.LoadFromCsv(content);
+
+            if (!_service.HasData)
+            {
+                _loadError = "No valid events found. Check format: timestamp,x,y,polarity";
+                return;
+            }
+
+            _windowStart = _service.MinTimestamp;
+            _windowSize = Math.Min(50_000, _service.TotalDurationUs);
+            _arbitraryWarpTime = _windowStart + _windowSize / 2;
+
+            UpdateEvents();
+            StateHasChanged();
+            await RenderCanvas();
+        }
+        catch (Exception ex)
+        {
+            _loadError = $"Error: {ex.Message}";
+        }
+    }
+
+    private void LoadDemoData()
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("# Demo DVS data - timestamp(us), x, y, polarity");
+        sb.AppendLine("# Generated by EventViewer");
+
+        var rng = new Random(42);
+        long t = 0;
+        // Simulate moving dot
+        for (int i = 0; i < 5000; i++)
+        {
+            t += rng.Next(100, 2000);
+            double tSec = t / 1_000_000.0;
+            // Two moving edges
+            float cx1 = 100f + (float)(150.0 * Math.Cos(2.5 * tSec));
+            float cy1 = 100f + (float)(150.0 * Math.Sin(2.5 * tSec));
+            float cx2 = 300f + (float)(80.0 * Math.Cos(4.0 * tSec + 1.0));
+            float cy2 = 200f + (float)(80.0 * Math.Sin(4.0 * tSec + 1.0));
+
+            for (int j = 0; j < rng.Next(1, 4); j++)
+            {
+                float x, y;
+                bool pol;
+                if (rng.NextDouble() > 0.5)
+                {
+                    x = cx1 + (float)(rng.NextDouble() * 20 - 10);
+                    y = cy1 + (float)(rng.NextDouble() * 20 - 10);
+                    pol = rng.NextDouble() > 0.3;
+                }
+                else
+                {
+                    x = cx2 + (float)(rng.NextDouble() * 14 - 7);
+                    y = cy2 + (float)(rng.NextDouble() * 14 - 7);
+                    pol = rng.NextDouble() > 0.4;
+                }
+                sb.AppendLine($"{t},{x:F1},{y:F1},{(pol ? 1 : 0)}");
+            }
+        }
+
+        _service.LoadFromCsv(sb.ToString());
+        _fileName = "demo_data.csv";
+        _windowStart = _service.MinTimestamp;
+        _windowSize = Math.Min(100_000, _service.TotalDurationUs);
+        _arbitraryWarpTime = _windowStart + _windowSize / 2;
+        UpdateEvents();
+        StateHasChanged();
+        _ = RenderCanvas();
+    }
+
+    private void UpdateEvents()
+    {
+        _windowedEvents = _service.GetWindowedEvents(_windowStart, _windowSize);
+        _currentWarpTarget = _service.GetWarpTargetTime(_warpMode, _windowStart, _windowSize, _arbitraryWarpTime);
+
+        if (_warpEnabled)
+            _warpedEvents = _service.WarpEvents(_windowedEvents, _currentWarpTarget, _velX, _velY);
+        else
+            _warpedEvents = new();
+    }
+
+    private async Task Rerender()
+    {
+        UpdateEvents();
+        await RenderCanvas();
+    }
+
+    private async Task RenderCanvas()
+    {
+        if (!_service.HasData) return;
+
+        // Collect render points
+        var points = new List<object>();
+
+        var eventsToRender = _warpEnabled ? null : _windowedEvents;
+        long windowEnd = _windowStart + _windowSize;
+
+        if (_warpEnabled)
+        {
+            foreach (var ev in _warpedEvents)
+            {
+                double tNorm = _windowSize > 0
+                    ? (double)(ev.OriginalTimestamp - _windowStart) / _windowSize
+                    : 0.5;
+                points.Add(new { x = ev.X, y = ev.Y, pol = ev.Polarity ? 1 : 0, t = tNorm });
+            }
+        }
+        else
+        {
+            foreach (var ev in _windowedEvents)
+            {
+                double tNorm = _windowSize > 0
+                    ? (double)(ev.TimestampUs - _windowStart) / _windowSize
+                    : 0.5;
+                points.Add(new { x = ev.X, y = ev.Y, pol = ev.Polarity ? 1 : 0, t = tNorm });
+            }
+        }
+
+        await JS.InvokeVoidAsync("EventCanvas.render", "eventCanvas", points,
+            _pointSize, _opacity / 100.0, _showGrid, _colorByTime);
+    }
+
+    // -- Window controls --
+    private async void OnWindowStartSlider(ChangeEventArgs e)
+    {
+        if (long.TryParse(e.Value?.ToString(), out var v))
+        {
+            _windowStart = Math.Clamp(v, _service.MinTimestamp, _service.MaxTimestamp - 1);
+            UpdateEvents(); StateHasChanged(); await RenderCanvas();
+        }
+    }
+    private async void OnWindowStartInput(ChangeEventArgs e)
+    {
+        if (long.TryParse(e.Value?.ToString(), out var v))
+        {
+            _windowStart = Math.Clamp(v, _service.MinTimestamp, _service.MaxTimestamp - 1);
+            UpdateEvents(); StateHasChanged(); await RenderCanvas();
+        }
+    }
+    private async void OnWindowSizeSlider(ChangeEventArgs e)
+    {
+        if (long.TryParse(e.Value?.ToString(), out var v))
+        {
+            _windowSize = Math.Max(1000, v);
+            UpdateEvents(); StateHasChanged(); await RenderCanvas();
+        }
+    }
+    private async void OnWindowSizeInput(ChangeEventArgs e)
+    {
+        if (long.TryParse(e.Value?.ToString(), out var v))
+        {
+            _windowSize = Math.Max(1000, v);
+            UpdateEvents(); StateHasChanged(); await RenderCanvas();
+        }
+    }
+
+    private async Task SetWindowPreset(double fraction)
+    {
+        long half = _windowSize / 2;
+        long center = (long)(_service.MinTimestamp + fraction * _service.TotalDurationUs);
+        _windowStart = Math.Clamp(center - half, _service.MinTimestamp, _service.MaxTimestamp - _windowSize);
+        UpdateEvents(); StateHasChanged(); await RenderCanvas();
+    }
+
+    // -- Warp controls --
+    private async void OnVelXSlider(ChangeEventArgs e)
+    {
+        if (float.TryParse(e.Value?.ToString(), out var v)) { _velX = v; UpdateEvents(); StateHasChanged(); await RenderCanvas(); }
+    }
+    private async void OnVelXInput(ChangeEventArgs e)
+    {
+        if (float.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var v))
+        { _velX = v; UpdateEvents(); StateHasChanged(); await RenderCanvas(); }
+    }
+    private async void OnVelYSlider(ChangeEventArgs e)
+    {
+        if (float.TryParse(e.Value?.ToString(), out var v)) { _velY = v; UpdateEvents(); StateHasChanged(); await RenderCanvas(); }
+    }
+    private async void OnVelYInput(ChangeEventArgs e)
+    {
+        if (float.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var v))
+        { _velY = v; UpdateEvents(); StateHasChanged(); await RenderCanvas(); }
+    }
+    private async Task SetWarpMode(WarpTargetMode mode)
+    {
+        _warpMode = mode; UpdateEvents(); StateHasChanged(); await RenderCanvas();
+    }
+    private async void OnArbitraryTimeInput(ChangeEventArgs e)
+    {
+        if (long.TryParse(e.Value?.ToString(), out var v))
+        { _arbitraryWarpTime = v; UpdateEvents(); StateHasChanged(); await RenderCanvas(); }
+    }
+
+    // -- Display controls --
+    private async void OnPointSizeSlider(ChangeEventArgs e)
+    {
+        if (float.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var v))
+        { _pointSize = v; StateHasChanged(); await RenderCanvas(); }
+    }
+    private async void OnOpacitySlider(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var v)) { _opacity = v; StateHasChanged(); await RenderCanvas(); }
+    }
+
+    private double WindowLeftPercent()
+    {
+        if (_service.TotalDurationUs == 0) return 0;
+        return 100.0 * (_windowStart - _service.MinTimestamp) / _service.TotalDurationUs;
+    }
+    private double WindowWidthPercent()
+    {
+        if (_service.TotalDurationUs == 0) return 100;
+        return Math.Max(0.5, 100.0 * _windowSize / _service.TotalDurationUs);
+    }
+
+    private static string FormatUs(long us)
+    {
+        if (us >= 1_000_000) return $"{us / 1_000_000.0:F3}s";
+        if (us >= 1_000) return $"{us / 1_000.0:F1}ms";
+        return $"{us}μs";
+    }
+}
